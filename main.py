@@ -1,11 +1,18 @@
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
 from models import Event, User
-from schemas import EventCreate, EventResponse, UserCreate, UserResponse
+from schemas import (
+    EventCreate,
+    EventResponse,
+    UserCreate,
+    UserResponse,
+    UserSummaryResponse,
+)
 
 
 @asynccontextmanager
@@ -34,6 +41,34 @@ def create_user(body: UserCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     return user
+
+
+@app.get("/users", response_model=list[UserResponse])
+def list_users(db: Session = Depends(get_db)):
+    """List all users, newest first. Returns an empty list when there are none."""
+    return db.query(User).order_by(User.created_at.desc()).all()
+
+
+@app.get("/users/{user_id}/summary", response_model=UserSummaryResponse)
+def user_summary(user_id: int, db: Session = Depends(get_db)):
+    """Return the user's name, event count, and most recent event. 404 if the user does not exist."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    total_events = (
+        db.query(func.count(Event.id)).filter(Event.user_id == user_id).scalar() or 0
+    )
+    most_recent = (
+        db.query(Event)
+        .filter(Event.user_id == user_id)
+        .order_by(Event.created_at.desc())
+        .first()
+    )
+    return UserSummaryResponse(
+        name=user.name,
+        total_events=int(total_events),
+        most_recent_event=most_recent,
+    )
 
 
 @app.post("/events", response_model=EventResponse, status_code=201)
@@ -65,3 +100,14 @@ def list_events_for_user(user_id: int, db: Session = Depends(get_db)):
         .order_by(Event.created_at.desc())
         .all()
     )
+
+
+@app.delete("/events/{event_id}")
+def delete_event(event_id: int, db: Session = Depends(get_db)):
+    """Remove an event by id. Returns 404 if it does not exist."""
+    event = db.get(Event, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    db.delete(event)
+    db.commit()
+    return {"message": "event deleted successfully."}

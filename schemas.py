@@ -39,3 +39,11 @@ class EventResponse(BaseModel):
     event_type: str
     description: str | None
     created_at: datetime
+
+
+class UserSummaryResponse(BaseModel):
+    """User name, total event count, and latest event (null if none)."""
+
+    name: str
+    total_events: int
+    most_recent_event: EventResponse | None
